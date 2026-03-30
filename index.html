@@ -25,6 +25,14 @@
 
         <!-- North–South Light -->
         <figure class="traffic-light-unit">
+          <div class="pro-signal-timer" id="ns-pro-timer" aria-hidden="true">
+            <div class="pro-timer-top">
+              <span class="pro-timer-badge" id="ns-timer-badge">RED</span>
+              <span class="pro-timer-label" id="ns-timer-label">Stop</span>
+            </div>
+            <div class="pro-timer-digits font-mono" id="ns-timer-digits">—</div>
+            <div class="pro-timer-hint" id="ns-timer-hint">Until green</div>
+          </div>
           <figcaption>
             <span class="lane-label">North–South</span>
             <span class="lane-badge">Main Lane</span>
@@ -42,6 +50,14 @@
 
         <!-- East–West Light -->
         <figure class="traffic-light-unit">
+          <div class="pro-signal-timer" id="ew-pro-timer" aria-hidden="true">
+            <div class="pro-timer-top">
+              <span class="pro-timer-badge" id="ew-timer-badge">GREEN</span>
+              <span class="pro-timer-label" id="ew-timer-label">Go</span>
+            </div>
+            <div class="pro-timer-digits font-mono" id="ew-timer-digits">—</div>
+            <div class="pro-timer-hint" id="ew-timer-hint">Green time</div>
+          </div>
           <figcaption>
             <span class="lane-label">East–West</span>
             <span class="lane-badge">Intersecting Lane</span>
@@ -57,6 +73,14 @@
         <!-- Pedestrian leg -->
         <span class="intersection-icon intersection-icon-ped" aria-hidden="true">⊕</span>
         <figure class="traffic-light-unit ped-signal-unit">
+          <div class="pro-signal-timer pro-signal-timer-ped" id="ped-pro-timer" aria-hidden="true">
+            <div class="pro-timer-top">
+              <span class="pro-timer-badge" id="ped-timer-badge">DON&#39;T WALK</span>
+              <span class="pro-timer-label" id="ped-timer-label">Stop</span>
+            </div>
+            <div class="pro-timer-digits font-mono" id="ped-timer-digits">—</div>
+            <div class="pro-timer-hint" id="ped-timer-hint">Until walk</div>
+          </div>
           <figcaption>
             <span class="lane-label">Pedestrian</span>
             <span class="lane-badge">Crossing</span>
