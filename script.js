@@ -1,77 +1,100 @@
 /* ============================================================
    script.js — Smart Traffic Intersection Simulator
-   Web Development Class — Session 1 Scaffold
+   Pedestrian phase + timed phase machine
    ============================================================ */
+
+const TRANS_WARN_MS = 1500;
+const TRANS_GAP_MS = 600;
+const CLEARANCE_MS = 2000;
 
 /* ─────────────────────────────────────────────────────────────
    STATE
-   Holds the current values of everything the app needs to track.
 ───────────────────────────────────────────────────────────── */
 const State = {
-  ns: 'stop',           // 'go' | 'warning' | 'stop'
-  ew: 'go',            // 'go' | 'warning' | 'stop'
-  mode: 'manual',       // 'manual' | 'timed'
-  transitioning: false, // true while a transition animation is running
-  timedTimeout: null,   // holds the setTimeout reference for timed mode
+  ns: 'stop',
+  ew: 'go',
+  ped: 'stop',
+  mode: 'manual',
+  transitioning: false,
+  phaseTimerId: null,
+  timedRunning: false,
+  timedStep: null,
+  pedDeferToNextWalk: false,
+  manualPedQueued: false,
+  phaseStartedAt: 0,
+  phaseDurationMs: 0,
 };
 
-/* ─────────────────────────────────────────────────────────────
-   DOM REFERENCES
-   Get all the elements we need to read or change.
-   We use a helper function $() so we can write $('id')
-   instead of document.getElementById('id') every time.
-───────────────────────────────────────────────────────────── */
+const timeoutIds = [];
+
+function trackTimeout(id) {
+  timeoutIds.push(id);
+  return id;
+}
+
+function clearTrackedTimeouts() {
+  while (timeoutIds.length) {
+    clearTimeout(timeoutIds.pop());
+  }
+}
+
+function clearPhaseTimerOnly() {
+  if (State.phaseTimerId) {
+    clearTimeout(State.phaseTimerId);
+    State.phaseTimerId = null;
+  }
+}
+
+function clearAllSchedules() {
+  clearPhaseTimerOnly();
+  clearTrackedTimeouts();
+}
+
 function $(id) {
   return document.getElementById(id);
 }
 
-// Light bulb elements for each lane
 const nsLights = {
-  red:    $('ns-red'),
+  red: $('ns-red'),
   yellow: $('ns-yellow'),
-  green:  $('ns-green'),
+  green: $('ns-green'),
 };
 
 const ewLights = {
-  red:    $('ew-red'),
+  red: $('ew-red'),
   yellow: $('ew-yellow'),
-  green:  $('ew-green'),
+  green: $('ew-green'),
 };
 
-// State text labels below each light
 const nsStateText = $('ns-state-text');
 const ewStateText = $('ew-state-text');
+const pedStateText = $('ped-state-text');
 
-// Controls
-const modeSlider     = $('mode-slider');
+const modeSlider = $('mode-slider');
 const manualControls = $('manual-controls');
-const timedControls  = $('timed-controls');
-const btnTransition  = $('btn-transition');
-const btnStartTimed  = $('btn-start-timed');
-const btnStopTimed   = $('btn-stop-timed');
-const nsTimeInput    = $('ns-time');
-const ewTimeInput    = $('ew-time');
-const logContainer   = $('log-container');
-const btnClearLog    = $('btn-clear-log');
-const labelManual    = $('label-manual');
-const labelTimed     = $('label-timed');
+const timedControls = $('timed-controls');
+const btnTransition = $('btn-transition');
+const btnPedManual = $('btn-ped-request');
+const btnPedTimed = $('btn-ped-request-timed');
+const btnStartTimed = $('btn-start-timed');
+const btnStopTimed = $('btn-stop-timed');
+const nsTimeInput = $('ns-time');
+const ewTimeInput = $('ew-time');
+const pedWalkInput = $('ped-walk-time');
+const pedQueueInput = $('ped-queue-time');
+const logContainer = $('log-container');
+const btnClearLog = $('btn-clear-log');
+const labelManual = $('label-manual');
+const labelTimed = $('label-timed');
 
 /* ─────────────────────────────────────────────────────────────
-   RENDER LIGHT
-   Updates the bulbs and state label for one traffic light.
-
-   Parameters:
-     lights    — the object with .red, .yellow, .green elements
-     stateText — the <div> that shows the text label
-     state     — 'go' | 'warning' | 'stop'
+   RENDER
 ───────────────────────────────────────────────────────────── */
 function renderLight(lights, stateText, state) {
-  // Turn off all bulbs first
   lights.red.classList.remove('active');
   lights.yellow.classList.remove('active');
   lights.green.classList.remove('active');
 
-  // Turn on the correct bulb and update the label
   if (state === 'stop') {
     lights.red.classList.add('active');
     stateText.textContent = 'STOP';
@@ -81,29 +104,44 @@ function renderLight(lights, stateText, state) {
     stateText.textContent = 'SLOW';
     stateText.style.color = '#eab308';
   } else {
-    // state === 'go'
     lights.green.classList.add('active');
     stateText.textContent = 'GO';
     stateText.style.color = '#22c55e';
   }
 }
 
-/* ─────────────────────────────────────────────────────────────
-   RENDER ALL
-   Re-renders both traffic lights using the current State values.
-───────────────────────────────────────────────────────────── */
+function renderPed() {
+  pedStateText.classList.remove('ped-stop', 'ped-walk', 'ped-clearance');
+  if (State.ped === 'walk') {
+    pedStateText.textContent = 'WALK';
+    pedStateText.classList.add('ped-walk');
+  } else if (State.ped === 'clearance') {
+    pedStateText.textContent = "DON'T WALK";
+    pedStateText.classList.add('ped-clearance');
+  } else {
+    pedStateText.textContent = "DON'T WALK";
+    pedStateText.classList.add('ped-stop');
+  }
+}
+
 function renderAll() {
   renderLight(nsLights, nsStateText, State.ns);
   renderLight(ewLights, ewStateText, State.ew);
+  renderPed();
+}
+
+function updateControlsDisabled() {
+  const busy = State.transitioning;
+  const manual = State.mode === 'manual';
+  const timed = State.mode === 'timed';
+  btnTransition.disabled = busy || !manual;
+  btnPedManual.disabled = busy || !manual;
+  btnPedTimed.disabled = busy || !timed || !State.timedRunning;
+  btnStartTimed.disabled = (busy && timed) || !timed;
 }
 
 /* ─────────────────────────────────────────────────────────────
    LOG
-   Adds a new entry to the Event Log panel.
-
-   Parameters:
-     message — the text to display
-     type    — 'info' | 'success' | 'warning' | 'danger'
 ───────────────────────────────────────────────────────────── */
 function log(message, type = 'info') {
   const entry = document.createElement('div');
@@ -114,39 +152,42 @@ function log(message, type = 'info') {
 
   entry.innerHTML = '<span class="log-time">[' + timeStr + ']</span>' + message;
 
-  // Add newest entries at the top
   logContainer.prepend(entry);
 
-  // Keep only the last 80 entries to avoid memory issues
   while (logContainer.children.length > 80) {
     logContainer.removeChild(logContainer.lastChild);
   }
 }
 
-/* ─────────────────────────────────────────────────────────────
-   RUN MANUAL TRANSITION
-   Triggers a full transition sequence:
-     Active lane:  go → warning (1.5s) → stop
-     Waiting lane: stop → go
+function markPhaseStart(durationMs) {
+  State.phaseStartedAt = Date.now();
+  State.phaseDurationMs = durationMs;
+}
 
-   Parameters:
-     callback — optional function to call when transition is done
+/* ─────────────────────────────────────────────────────────────
+   VEHICLE TRANSITIONS
 ───────────────────────────────────────────────────────────── */
-function runManualTransition(callback) {
-  // Don't start a new transition if one is already running
+function runSwapGreenDirection(callback) {
   if (State.transitioning) return;
+  if (State.ns === 'warning' || State.ew === 'warning') {
+    log('Wait — transition already in progress', 'warning');
+    return;
+  }
+  if (State.ns !== 'go' && State.ew !== 'go') {
+    log('No active green to swap', 'warning');
+    if (typeof callback === 'function') callback();
+    return;
+  }
 
   State.transitioning = true;
-  btnTransition.disabled = true;
+  updateControlsDisabled();
 
-  // Figure out which lane is currently going
-  const activeIsNS = (State.ns === 'go');
-  const activeLane  = activeIsNS ? 'N–S' : 'E–W';
+  const activeIsNS = State.ns === 'go';
+  const activeLane = activeIsNS ? 'N–S' : 'E–W';
   const waitingLane = activeIsNS ? 'E–W' : 'N–S';
 
-  log('🔄 Transition triggered — ' + activeLane + ' going to WARNING', 'warning');
+  log('🔄 Transition — ' + activeLane + ' → WARNING', 'warning');
 
-  // Step 1: Active lane → WARNING
   if (activeIsNS) {
     State.ns = 'warning';
   } else {
@@ -154,8 +195,7 @@ function runManualTransition(callback) {
   }
   renderAll();
 
-  // Step 2: After 1.5s → active lane goes to STOP
-  setTimeout(function () {
+  trackTimeout(setTimeout(function () {
     log('🛑 ' + activeLane + ' → STOP', 'danger');
 
     if (activeIsNS) {
@@ -165,8 +205,7 @@ function runManualTransition(callback) {
     }
     renderAll();
 
-    // Step 3: After 0.6s → waiting lane goes to GO
-    setTimeout(function () {
+    trackTimeout(setTimeout(function () {
       log('✅ ' + waitingLane + ' → GO', 'success');
 
       if (activeIsNS) {
@@ -176,100 +215,322 @@ function runManualTransition(callback) {
       }
       renderAll();
 
-      // Transition complete
       State.transitioning = false;
-      btnTransition.disabled = false;
+      updateControlsDisabled();
 
-      // Call the optional callback (used by timed mode)
+      if (typeof callback === 'function') {
+        callback();
+      } else if (State.mode === 'manual' && State.manualPedQueued) {
+        State.manualPedQueued = false;
+        runManualPedestrianSequence();
+      }
+    }, TRANS_GAP_MS));
+  }, TRANS_WARN_MS));
+}
+
+function runStopActiveGoOnly(callback, opts) {
+  const keepLock = opts && opts.keepLock;
+
+  if (!keepLock && State.transitioning) return;
+
+  if (State.ns === 'warning' || State.ew === 'warning') {
+    log('Cannot clear — light in warning state', 'warning');
+    return;
+  }
+
+  if (State.ns !== 'go' && State.ew !== 'go') {
+    if (typeof callback === 'function') callback();
+    return;
+  }
+
+  const activeIsNS = State.ns === 'go';
+  const activeLane = activeIsNS ? 'N–S' : 'E–W';
+
+  State.transitioning = true;
+  updateControlsDisabled();
+
+  log('🔄 ' + activeLane + ' → WARNING (clearing intersection)', 'warning');
+
+  if (activeIsNS) {
+    State.ns = 'warning';
+  } else {
+    State.ew = 'warning';
+  }
+  renderAll();
+
+  trackTimeout(setTimeout(function () {
+    log('🛑 ' + activeLane + ' → STOP', 'danger');
+    if (activeIsNS) {
+      State.ns = 'stop';
+    } else {
+      State.ew = 'stop';
+    }
+    renderAll();
+
+    trackTimeout(setTimeout(function () {
+      if (!keepLock) {
+        State.transitioning = false;
+        updateControlsDisabled();
+      }
       if (typeof callback === 'function') {
         callback();
       }
-
-    }, 600);
-  }, 1500);
+    }, TRANS_GAP_MS));
+  }, TRANS_WARN_MS));
 }
 
 /* ─────────────────────────────────────────────────────────────
-   START TIMED MODE
-   Reads the time inputs and starts the automatic cycle:
-     - Set N–S to GO, E–W to STOP as the starting state
-     - Wait for the go time, then trigger a transition
-     - After the transition, wait the other lane's go time, repeat
+   MANUAL PEDESTRIAN
 ───────────────────────────────────────────────────────────── */
+function runManualPedestrianSequence() {
+  if (State.mode !== 'manual') return;
+  if (State.ns === 'warning' || State.ew === 'warning') {
+    log('🚶 Pedestrian request ignored (lights changing)', 'warning');
+    return;
+  }
+
+  State.transitioning = true;
+  updateControlsDisabled();
+
+  const snapshot = { ns: State.ns, ew: State.ew };
+  const queueSec = parseFloat(pedQueueInput.value) || 0;
+  if (queueSec < 0) {
+    State.transitioning = false;
+    updateControlsDisabled();
+    return;
+  }
+
+  log('🕐 Pedestrian queue / clearance — ' + queueSec + 's', 'info');
+
+  trackTimeout(setTimeout(function runAfterPedQueue() {
+    runStopActiveGoOnly(function () {
+      const w = parseFloat(pedWalkInput.value) || 8;
+      State.ped = 'walk';
+      renderPed();
+      log('🚶 WALK (manual)', 'success');
+
+      trackTimeout(setTimeout(function () {
+        State.ped = 'clearance';
+        renderPed();
+        log("🚸 DON'T WALK — clearance (flashing)", 'warning');
+
+        trackTimeout(setTimeout(function () {
+          State.ped = 'stop';
+          State.ns = snapshot.ns;
+          State.ew = snapshot.ew;
+          renderAll();
+          log('↩ Restored vehicle lights to pre-request state', 'info');
+
+          State.transitioning = false;
+          updateControlsDisabled();
+
+          if (State.manualPedQueued) {
+            State.manualPedQueued = false;
+            runManualPedestrianSequence();
+          }
+        }, CLEARANCE_MS));
+      }, w * 1000));
+    }, { keepLock: true });
+  }, queueSec * 1000));
+}
+
+function requestManualPed() {
+  if (State.mode !== 'manual') return;
+  if (State.transitioning) {
+    if (State.manualPedQueued) {
+      log('Already have a queued pedestrian request', 'warning');
+      return;
+    }
+    State.manualPedQueued = true;
+    log('🚶 Pedestrian request queued after current transition', 'info');
+    return;
+  }
+  runManualPedestrianSequence();
+}
+
+/* ─────────────────────────────────────────────────────────────
+   TIMED PED + PHASE MACHINE
+───────────────────────────────────────────────────────────── */
+function onTimedPedRequest() {
+  if (State.mode !== 'timed' || !State.timedRunning) {
+    log('Start timed mode to queue a pedestrian request', 'warning');
+    return;
+  }
+  if (State.timedStep !== 'NS_GREEN' && State.timedStep !== 'EW_GREEN') {
+    log('🚶 Pedestrian request ignored (not in a vehicle green phase)', 'info');
+    return;
+  }
+
+  const now = Date.now();
+  const elapsed = now - State.phaseStartedAt;
+  const remaining = State.phaseDurationMs - elapsed;
+  const half = State.phaseDurationMs / 2;
+
+  if (remaining > half) {
+    State.pedDeferToNextWalk = true;
+    log('🚶 Pedestrian request queued (next walk phase)', 'info');
+  } else {
+    State.pedDeferToNextWalk = false;
+    log('🚶 Pedestrian request queued (this cycle walk)', 'info');
+  }
+}
+
+function runTimedPedWalk(done) {
+  const w = parseFloat(pedWalkInput.value) || 8;
+  State.ped = 'walk';
+  renderPed();
+  log('🚶 WALK (timed)', 'success');
+
+  trackTimeout(setTimeout(function () {
+    State.ped = 'clearance';
+    renderPed();
+    log("🚸 DON'T WALK — clearance (flashing)", 'warning');
+
+    trackTimeout(setTimeout(function () {
+      State.ped = 'stop';
+      renderPed();
+      if (typeof done === 'function') {
+        done();
+      }
+    }, CLEARANCE_MS));
+  }, w * 1000));
+}
+
+function finishEwPhaseAndPed() {
+  if (State.mode !== 'timed' || !State.timedRunning) return;
+
+  if (State.pedDeferToNextWalk) {
+    State.pedDeferToNextWalk = false;
+    log('🚶 Deferred walk — skipping pedestrian phase this cycle', 'info');
+    State.ns = 'go';
+    State.ew = 'stop';
+    renderAll();
+    log('✅ N–S → GO', 'success');
+    scheduleTimedNsGreen();
+    return;
+  }
+
+  State.timedStep = 'PED';
+  State.transitioning = true;
+  updateControlsDisabled();
+
+  runTimedPedWalk(function () {
+    if (State.mode !== 'timed' || !State.timedRunning) {
+      State.transitioning = false;
+      updateControlsDisabled();
+      return;
+    }
+    State.ns = 'go';
+    State.ew = 'stop';
+    renderAll();
+    log('✅ N–S → GO (after walk)', 'success');
+    State.transitioning = false;
+    updateControlsDisabled();
+    scheduleTimedNsGreen();
+  });
+}
+
+function scheduleTimedEwGreen() {
+  if (State.mode !== 'timed' || !State.timedRunning) return;
+
+  State.timedStep = 'EW_GREEN';
+  const ewSeconds = parseFloat(ewTimeInput.value) || 7;
+  markPhaseStart(ewSeconds * 1000);
+
+  clearPhaseTimerOnly();
+  State.phaseTimerId = setTimeout(function () {
+    State.phaseTimerId = null;
+    if (State.mode !== 'timed' || !State.timedRunning) return;
+
+    runStopActiveGoOnly(function () {
+      finishEwPhaseAndPed();
+    });
+  }, ewSeconds * 1000);
+}
+
+function scheduleTimedNsGreen() {
+  if (State.mode !== 'timed' || !State.timedRunning) return;
+
+  State.timedStep = 'NS_GREEN';
+  const nsSeconds = parseFloat(nsTimeInput.value) || 10;
+  markPhaseStart(nsSeconds * 1000);
+
+  clearPhaseTimerOnly();
+  State.phaseTimerId = setTimeout(function () {
+    State.phaseTimerId = null;
+    if (State.mode !== 'timed' || !State.timedRunning) return;
+
+    runSwapGreenDirection(function () {
+      if (State.mode !== 'timed' || !State.timedRunning) return;
+      scheduleTimedEwGreen();
+    });
+  }, nsSeconds * 1000);
+}
+
 function startTimedMode() {
   const nsSeconds = parseFloat(nsTimeInput.value) || 10;
   const ewSeconds = parseFloat(ewTimeInput.value) || 7;
+  const walkSec = parseFloat(pedWalkInput.value) || 8;
 
-  log('⏱ Timed mode started — N–S: ' + nsSeconds + 's | E–W: ' + ewSeconds + 's', 'info');
+  clearAllSchedules();
+  State.transitioning = false;
+  State.pedDeferToNextWalk = false;
+  State.manualPedQueued = false;
+  State.ped = 'stop';
+  State.timedRunning = true;
 
-  // Set initial state: N–S goes first
+  log('⏱ Timed mode — N–S: ' + nsSeconds + 's | E–W: ' + ewSeconds + 's | Walk: ' + walkSec + 's', 'info');
+
   State.ns = 'go';
   State.ew = 'stop';
   renderAll();
   log('✅ N–S → GO (starting)', 'success');
 
-  // Kick off the cycle
-  runTimedCycle(nsSeconds, ewSeconds);
+  scheduleTimedNsGreen();
+  updateControlsDisabled();
 }
 
-/* ─────────────────────────────────────────────────────────────
-   RUN TIMED CYCLE
-   Internal helper — schedules the next transition after
-   the correct go time for the currently active lane.
-───────────────────────────────────────────────────────────── */
-function runTimedCycle(nsSeconds, ewSeconds) {
-  // Stop if mode was switched away
-  if (State.mode !== 'timed') return;
-
-  // How long should the current GO lane stay green?
-  const currentGoTime = (State.ns === 'go') ? nsSeconds : ewSeconds;
-
-  State.timedTimeout = setTimeout(function () {
-    runManualTransition(function () {
-      // After transition, schedule the next one
-      runTimedCycle(nsSeconds, ewSeconds);
-    });
-  }, currentGoTime * 1000);
-}
-
-/* ─────────────────────────────────────────────────────────────
-   STOP TIMED MODE
-   Cancels any pending timeouts and resets transitioning state.
-───────────────────────────────────────────────────────────── */
 function stopTimedMode() {
-  clearTimeout(State.timedTimeout);
-  State.timedTimeout = null;
+  clearAllSchedules();
+  State.phaseTimerId = null;
+  State.timedRunning = false;
+  State.timedStep = null;
   State.transitioning = false;
-  btnTransition.disabled = false;
+  State.pedDeferToNextWalk = false;
+  State.ped = 'stop';
+  renderPed();
+  updateControlsDisabled();
   log('⏹ Timed mode stopped', 'warning');
 }
 
 /* ─────────────────────────────────────────────────────────────
    EVENT LISTENERS
-   Connect each button and control to the correct function.
 ───────────────────────────────────────────────────────────── */
-
-// Manual transition button
 btnTransition.addEventListener('click', function () {
-  runManualTransition();
+  runSwapGreenDirection();
 });
 
-// Timed mode — Start button
+btnPedManual.addEventListener('click', requestManualPed);
+btnPedTimed.addEventListener('click', onTimedPedRequest);
+
 btnStartTimed.addEventListener('click', function () {
-  stopTimedMode(); // clear any previous cycle first
+  stopTimedMode();
   startTimedMode();
 });
 
-// Timed mode — Stop button
 btnStopTimed.addEventListener('click', function () {
   stopTimedMode();
 });
 
-// Mode slider — switches between Manual and Timed
 modeSlider.addEventListener('input', function () {
   const isTimed = modeSlider.value === '1';
 
   if (isTimed) {
+    clearAllSchedules();
+    State.transitioning = false;
+    State.manualPedQueued = false;
+    State.ped = 'stop';
+    renderPed();
     State.mode = 'timed';
     manualControls.classList.add('hidden');
     timedControls.classList.remove('hidden');
@@ -285,17 +546,17 @@ modeSlider.addEventListener('input', function () {
     labelManual.classList.add('active-label');
     log('🔀 Switched to MANUAL mode', 'info');
   }
+  updateControlsDisabled();
 });
 
-// Clear log button
 btnClearLog.addEventListener('click', function () {
   logContainer.innerHTML = '';
 });
 
 /* ─────────────────────────────────────────────────────────────
    INIT
-   Run when the page first loads — render the initial state.
 ───────────────────────────────────────────────────────────── */
 renderAll();
+updateControlsDisabled();
 log('🚦 Traffic Simulator initialized', 'info');
 log('N–S: STOP | E–W: GO', 'success');

@@ -54,6 +54,18 @@
           <span class="state-text" id="ew-state-text">GO</span>
         </figure>
 
+        <!-- Pedestrian leg -->
+        <span class="intersection-icon intersection-icon-ped" aria-hidden="true">⊕</span>
+        <figure class="traffic-light-unit ped-signal-unit">
+          <figcaption>
+            <span class="lane-label">Pedestrian</span>
+            <span class="lane-badge">Crossing</span>
+          </figcaption>
+          <div class="ped-signal" id="ped-signal" role="status" aria-live="polite" aria-label="Pedestrian signal">
+            <span class="ped-face ped-stop" id="ped-state-text">DON&#39;T WALK</span>
+          </div>
+        </figure>
+
       </section><!-- /intersection-container -->
 
       <!-- Controls Panel -->
@@ -68,11 +80,27 @@
           <span class="mode-label" id="label-timed">Timed</span>
         </fieldset>
 
+        <!-- Pedestrian timing (both modes) -->
+        <fieldset class="control-group ped-timing-row">
+          <legend class="visually-hidden">Pedestrian timing</legend>
+          <div class="timed-input-group">
+            <label for="ped-walk-time">Ped walk (sec)</label>
+            <input type="text" id="ped-walk-time" value="8" placeholder="e.g. 8" />
+          </div>
+          <div class="timed-input-group">
+            <label for="ped-queue-time">Queue / clearance (sec)</label>
+            <input type="text" id="ped-queue-time" value="3" placeholder="e.g. 3" />
+          </div>
+        </fieldset>
+
         <!-- Manual Controls -->
         <fieldset class="control-group" id="manual-controls">
           <legend class="visually-hidden">Manual controls</legend>
           <button class="btn btn-primary" id="btn-transition">
             ⏩ Trigger Transition
+          </button>
+          <button class="btn btn-warning" id="btn-ped-request" type="button">
+            🚶 Request pedestrian
           </button>
         </fieldset>
 
@@ -87,6 +115,9 @@
             <label for="ew-time">E–W Go Time (sec)</label>
             <input type="text" id="ew-time" value="7" placeholder="e.g. 7" />
           </div>
+          <button class="btn btn-warning" id="btn-ped-request-timed" type="button">
+            🚶 Request pedestrian
+          </button>
           <button class="btn btn-success" id="btn-start-timed">▶ Start</button>
           <button class="btn btn-danger"  id="btn-stop-timed">■ Stop</button>
         </fieldset>

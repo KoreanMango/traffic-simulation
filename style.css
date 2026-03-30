@@ -74,6 +74,11 @@ header p {
   user-select: none;
 }
 
+.intersection-icon-ped {
+  font-size: 2rem;
+  opacity: 0.35;
+}
+
 /* ─── TRAFFIC LIGHT UNIT ────────────────────────────────────── */
 .traffic-light-unit {
   display: flex;
@@ -149,6 +154,55 @@ header p {
   letter-spacing: 1.5px;
   color: #9ca3af;
   text-align: center;
+}
+
+/* ─── PEDESTRIAN SIGNAL ─────────────────────────────────────── */
+.ped-signal-unit .ped-signal {
+  background: #111827;
+  border: 3px solid #374151;
+  border-radius: 14px;
+  padding: 16px 20px;
+  min-width: 140px;
+  min-height: 72px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow:
+    0 8px 30px rgba(0, 0, 0, 0.5),
+    inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+.ped-face {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  text-align: center;
+  line-height: 1.3;
+}
+
+.ped-face.ped-stop {
+  color: #ef4444;
+}
+
+.ped-face.ped-walk {
+  color: #22c55e;
+}
+
+.ped-face.ped-clearance {
+  color: #eab308;
+  animation: ped-flash 0.55s ease-in-out infinite;
+}
+
+@keyframes ped-flash {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.25; }
+}
+
+.ped-timing-row {
+  margin-bottom: 8px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid #1f2937;
 }
 
 /* ─── CONTROLS PANEL ────────────────────────────────────────── */
