@@ -19,7 +19,8 @@ const State = {
   phaseTimerId: null,
   timedRunning: false,
   timedStep: null,
-  pedDeferToNextWalk: false,
+  timedPedRequestPending: false,
+  timedPedWalkScale: 1,
   manualPedQueued: false,
   phaseStartedAt: 0,
   phaseDurationMs: 0,
@@ -361,25 +362,26 @@ function onTimedPedRequest() {
     return;
   }
 
-  const now = Date.now();
-  const elapsed = now - State.phaseStartedAt;
-  const remaining = State.phaseDurationMs - elapsed;
-  const half = State.phaseDurationMs / 2;
-
-  if (remaining > half) {
-    State.pedDeferToNextWalk = true;
-    log('🚶 Pedestrian request queued (next walk phase)', 'info');
+  State.timedPedRequestPending = true;
+  if (State.timedStep === 'EW_GREEN') {
+    State.timedPedWalkScale = 1;
+    log(
+      '🚶 Pedestrian request recorded — after this E–W green ends, walk runs for the full configured time',
+      'success'
+    );
   } else {
-    State.pedDeferToNextWalk = false;
-    log('🚶 Pedestrian request queued (this cycle walk)', 'info');
+    State.timedPedWalkScale = 0.5;
+    log(
+      '🚶 Pedestrian request recorded — half walk after N–S ends (yellow/red), before E–W goes green',
+      'info'
+    );
   }
 }
 
-function runTimedPedWalk(done) {
-  const w = parseFloat(pedWalkInput.value) || 8;
+function runTimedPedWalkCore(wSec, done) {
+  const w = Math.max(1, Math.round(wSec * 10) / 10);
   State.ped = 'walk';
   renderPed();
-  log('🚶 WALK (timed)', 'success');
 
   trackTimeout(setTimeout(function () {
     State.ped = 'clearance';
@@ -396,19 +398,26 @@ function runTimedPedWalk(done) {
   }, w * 1000));
 }
 
+function runTimedPedWalk(done) {
+  const base = parseFloat(pedWalkInput.value) || 8;
+  let w = base;
+  if (State.timedPedRequestPending && State.timedPedWalkScale === 1) {
+    log('🚶 WALK (timed) — ' + w + 's (full — requested during E–W)', 'success');
+    State.timedPedRequestPending = false;
+    State.timedPedWalkScale = 1;
+  } else {
+    if (State.timedPedRequestPending) {
+      State.timedPedRequestPending = false;
+      State.timedPedWalkScale = 1;
+    }
+    log('🚶 WALK (timed) — ' + w + 's', 'success');
+  }
+
+  runTimedPedWalkCore(w, done);
+}
+
 function finishEwPhaseAndPed() {
   if (State.mode !== 'timed' || !State.timedRunning) return;
-
-  if (State.pedDeferToNextWalk) {
-    State.pedDeferToNextWalk = false;
-    log('🚶 Deferred walk — skipping pedestrian phase this cycle', 'info');
-    State.ns = 'go';
-    State.ew = 'stop';
-    renderAll();
-    log('✅ N–S → GO', 'success');
-    scheduleTimedNsGreen();
-    return;
-  }
 
   State.timedStep = 'PED';
   State.transitioning = true;
@@ -460,6 +469,43 @@ function scheduleTimedNsGreen() {
     State.phaseTimerId = null;
     if (State.mode !== 'timed' || !State.timedRunning) return;
 
+    const halfBeforeEw =
+      State.timedPedRequestPending && State.timedPedWalkScale === 0.5;
+
+    if (halfBeforeEw) {
+      State.timedPedRequestPending = false;
+      State.timedPedWalkScale = 1;
+      log('🚶 Half pedestrian phase — after N–S clear, before E–W green', 'info');
+
+      runStopActiveGoOnly(function () {
+        if (State.mode !== 'timed' || !State.timedRunning) return;
+
+        State.timedStep = 'PED';
+        State.transitioning = true;
+        updateControlsDisabled();
+
+        const base = parseFloat(pedWalkInput.value) || 8;
+        const half = Math.max(1, Math.round((base * 0.5) * 10) / 10);
+        log('🚶 WALK (timed) — ' + half + 's (half — before E–W)', 'success');
+
+        runTimedPedWalkCore(half, function () {
+          if (State.mode !== 'timed' || !State.timedRunning) {
+            State.transitioning = false;
+            updateControlsDisabled();
+            return;
+          }
+          State.ns = 'stop';
+          State.ew = 'go';
+          renderAll();
+          log('✅ E–W → GO (after half ped)', 'success');
+          State.transitioning = false;
+          updateControlsDisabled();
+          scheduleTimedEwGreen();
+        });
+      });
+      return;
+    }
+
     runSwapGreenDirection(function () {
       if (State.mode !== 'timed' || !State.timedRunning) return;
       scheduleTimedEwGreen();
@@ -474,7 +520,8 @@ function startTimedMode() {
 
   clearAllSchedules();
   State.transitioning = false;
-  State.pedDeferToNextWalk = false;
+  State.timedPedRequestPending = false;
+  State.timedPedWalkScale = 1;
   State.manualPedQueued = false;
   State.ped = 'stop';
   State.timedRunning = true;
@@ -496,7 +543,8 @@ function stopTimedMode() {
   State.timedRunning = false;
   State.timedStep = null;
   State.transitioning = false;
-  State.pedDeferToNextWalk = false;
+  State.timedPedRequestPending = false;
+  State.timedPedWalkScale = 1;
   State.ped = 'stop';
   renderPed();
   updateControlsDisabled();
