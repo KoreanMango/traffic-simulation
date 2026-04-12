@@ -24,6 +24,11 @@ const State = {
   manualPedQueued: false,
   phaseStartedAt: 0,
   phaseDurationMs: 0,
+  signalTransEndsAt: 0,
+  manualPedQueueEndsAt: 0,
+  manualPedSequenceActive: false,
+  uiPedWalkEndAt: 0,
+  uiPedClearanceEndAt: 0,
 };
 
 const timeoutIds = [];
@@ -70,6 +75,19 @@ const ewLights = {
 const nsStateText = $('ns-state-text');
 const ewStateText = $('ew-state-text');
 const pedStateText = $('ped-state-text');
+
+const nsTimerBadge = $('ns-timer-badge');
+const nsTimerLabel = $('ns-timer-label');
+const nsTimerDigits = $('ns-timer-digits');
+const nsTimerHint = $('ns-timer-hint');
+const ewTimerBadge = $('ew-timer-badge');
+const ewTimerLabel = $('ew-timer-label');
+const ewTimerDigits = $('ew-timer-digits');
+const ewTimerHint = $('ew-timer-hint');
+const pedTimerBadge = $('ped-timer-badge');
+const pedTimerLabel = $('ped-timer-label');
+const pedTimerDigits = $('ped-timer-digits');
+const pedTimerHint = $('ped-timer-hint');
 
 const modeSlider = $('mode-slider');
 const manualControls = $('manual-controls');
@@ -165,6 +183,242 @@ function markPhaseStart(durationMs) {
   State.phaseDurationMs = durationMs;
 }
 
+function beginSignalTransition() {
+  State.signalTransEndsAt = Date.now() + TRANS_WARN_MS + TRANS_GAP_MS;
+}
+
+function endSignalTransition() {
+  State.signalTransEndsAt = 0;
+}
+
+function ceilSecFromMs(ms) {
+  return Math.max(0, Math.ceil(ms / 1000));
+}
+
+function phaseGreenRemMs() {
+  return Math.max(0, State.phaseDurationMs - (Date.now() - State.phaseStartedAt));
+}
+
+function transRemMs() {
+  if (!State.signalTransEndsAt) return 0;
+  return Math.max(0, State.signalTransEndsAt - Date.now());
+}
+
+function vehicleTransSec() {
+  return ceilSecFromMs(TRANS_WARN_MS + TRANS_GAP_MS);
+}
+
+function nsDurSec() {
+  return parseFloat(nsTimeInput.value) || 10;
+}
+
+function ewDurSec() {
+  return parseFloat(ewTimeInput.value) || 7;
+}
+
+function walkSecCfg() {
+  return parseFloat(pedWalkInput.value) || 8;
+}
+
+function pedClearSecCfg() {
+  return ceilSecFromMs(CLEARANCE_MS);
+}
+
+function setProTimer(digitsEl, badgeEl, labelEl, hintEl, opt) {
+  badgeEl.textContent = opt.badgeText;
+  labelEl.textContent = opt.label;
+  digitsEl.textContent = opt.digits;
+  hintEl.textContent = opt.hint;
+  badgeEl.className = 'pro-timer-badge ' + (opt.badgeClass || '');
+  digitsEl.className = 'pro-timer-digits font-mono ' + (opt.digitClass || '');
+}
+
+function tickProTimers() {
+  const trSec = ceilSecFromMs(transRemMs());
+  const T = vehicleTransSec();
+  const timed = State.mode === 'timed' && State.timedRunning;
+  const defer = State.pedDeferToNextWalk;
+  const wCfg = walkSecCfg();
+  const cCfg = pedClearSecCfg();
+  const nsG = ceilSecFromMs(phaseGreenRemMs());
+
+  /* ---------- North–South ---------- */
+  if (State.ns === 'warning') {
+    setProTimer(nsTimerDigits, nsTimerBadge, nsTimerLabel, nsTimerHint, {
+      badgeText: 'SLOW',
+      badgeClass: 'timer-amber',
+      label: 'Yellow / change',
+      digits: String(trSec > 0 ? trSec : 0),
+      hint: 'Phase change',
+      digitClass: 'digit-amber',
+    });
+  } else if (State.ns === 'go') {
+    let gr = '—';
+    let gc = '';
+    if (timed && State.timedStep === 'NS_GREEN') {
+      gr = String(nsG);
+      gc = nsG <= 3 ? 'digit-amber' : 'digit-green';
+    }
+    setProTimer(nsTimerDigits, nsTimerBadge, nsTimerLabel, nsTimerHint, {
+      badgeText: 'GREEN',
+      badgeClass: 'timer-green',
+      label: 'Go',
+      digits: gr,
+      hint: gr === '—' ? 'Green hold (manual)' : 'Green time left',
+      digitClass: gc || (gr === '—' ? '' : 'digit-green'),
+    });
+  } else {
+    let rr = '—';
+    let rc = 'digit-red';
+    if (timed) {
+      const ewR = ceilSecFromMs(phaseGreenRemMs());
+      if (State.timedStep === 'EW_GREEN') {
+        rr = String(ewR + T + (defer ? 0 : wCfg + cCfg));
+      } else if (State.timedStep === 'EW_CLEAR') {
+        rr = String(trSec + (defer ? 0 : wCfg + cCfg));
+      } else if (State.timedStep === 'PED' && State.ped === 'walk' && State.uiPedWalkEndAt) {
+        rr = String(ceilSecFromMs(State.uiPedWalkEndAt - Date.now()) + cCfg);
+      } else if (State.timedStep === 'PED' && State.ped === 'clearance' && State.uiPedClearanceEndAt) {
+        rr = String(ceilSecFromMs(State.uiPedClearanceEndAt - Date.now()));
+      }
+    } else if (State.signalTransEndsAt > Date.now()) {
+      rr = String(trSec);
+    }
+    setProTimer(nsTimerDigits, nsTimerBadge, nsTimerLabel, nsTimerHint, {
+      badgeText: 'RED',
+      badgeClass: 'timer-red',
+      label: 'Stop',
+      digits: rr,
+      hint: rr === '—' ? 'Until green (manual)' : 'Until green',
+      digitClass: rc,
+    });
+  }
+
+  /* ---------- East–West ---------- */
+  if (State.ew === 'warning') {
+    setProTimer(ewTimerDigits, ewTimerBadge, ewTimerLabel, ewTimerHint, {
+      badgeText: 'SLOW',
+      badgeClass: 'timer-amber',
+      label: 'Yellow / change',
+      digits: String(trSec > 0 ? trSec : 0),
+      hint: 'Phase change',
+      digitClass: 'digit-amber',
+    });
+  } else if (State.ew === 'go') {
+    let gr = '—';
+    let gc = '';
+    if (timed && State.timedStep === 'EW_GREEN') {
+      const ewGr = ceilSecFromMs(phaseGreenRemMs());
+      gr = String(ewGr);
+      gc = ewGr <= 3 ? 'digit-amber' : 'digit-green';
+    }
+    setProTimer(ewTimerDigits, ewTimerBadge, ewTimerLabel, ewTimerHint, {
+      badgeText: 'GREEN',
+      badgeClass: 'timer-green',
+      label: 'Go',
+      digits: gr,
+      hint: gr === '—' ? 'Green hold (manual)' : 'Green time left',
+      digitClass: gc || (gr === '—' ? '' : 'digit-green'),
+    });
+  } else {
+    let rr = '—';
+    if (timed) {
+      const nsR = ceilSecFromMs(phaseGreenRemMs());
+      if (State.timedStep === 'NS_GREEN') {
+        rr = String(nsR + T);
+      } else if (State.timedStep === 'NS_CLEAR') {
+        rr = String(trSec);
+      } else if (State.timedStep === 'PED' && State.ped === 'walk' && State.uiPedWalkEndAt) {
+        rr = String(
+          ceilSecFromMs(State.uiPedWalkEndAt - Date.now()) + cCfg + nsDurSec() + T
+        );
+      } else if (State.timedStep === 'PED' && State.ped === 'clearance' && State.uiPedClearanceEndAt) {
+        rr = String(ceilSecFromMs(State.uiPedClearanceEndAt - Date.now()) + nsDurSec() + T);
+      }
+    } else if (State.signalTransEndsAt > Date.now()) {
+      rr = String(trSec);
+    }
+    setProTimer(ewTimerDigits, ewTimerBadge, ewTimerLabel, ewTimerHint, {
+      badgeText: 'RED',
+      badgeClass: 'timer-red',
+      label: 'Stop',
+      digits: rr,
+      hint: rr === '—' ? 'Until green (manual)' : 'Until green',
+      digitClass: 'digit-red',
+    });
+  }
+
+  /* ---------- Pedestrian ---------- */
+  if (State.ped === 'walk' && State.uiPedWalkEndAt) {
+    const wl = ceilSecFromMs(State.uiPedWalkEndAt - Date.now());
+    setProTimer(pedTimerDigits, pedTimerBadge, pedTimerLabel, pedTimerHint, {
+      badgeText: 'WALK',
+      badgeClass: 'timer-walk',
+      label: 'Crossing',
+      digits: String(wl),
+      hint: 'Walk time left',
+      digitClass: wl <= 3 ? 'digit-amber' : 'digit-green',
+    });
+  } else if (State.ped === 'clearance' && State.uiPedClearanceEndAt) {
+    const cl = ceilSecFromMs(State.uiPedClearanceEndAt - Date.now());
+    setProTimer(pedTimerDigits, pedTimerBadge, pedTimerLabel, pedTimerHint, {
+      badgeText: 'CLEAR',
+      badgeClass: 'timer-amber',
+      label: "Don't walk",
+      digits: String(cl),
+      hint: 'Flashing clearance',
+      digitClass: 'digit-amber',
+    });
+  } else {
+    let pedR = '—';
+    let hint = "Until WALK (incl. yellow/red)";
+    if (State.mode === 'manual' && State.manualPedSequenceActive) {
+      const now = Date.now();
+      if (State.manualPedQueueEndsAt > now) {
+        const q = ceilSecFromMs(State.manualPedQueueEndsAt - now);
+        pedR = String(q + T);
+        hint = "Until WALK (queue + lane change)";
+      } else if (State.signalTransEndsAt > now) {
+        pedR = String(trSec);
+        hint = 'Until WALK (yellow / red)';
+      }
+    } else if (timed) {
+      if (State.timedStep === 'NS_GREEN') {
+        pedR = String(nsG + T + ewDurSec() + T);
+      } else if (State.timedStep === 'NS_CLEAR') {
+        pedR = String(trSec + ewDurSec() + T);
+      } else if (State.timedStep === 'EW_GREEN') {
+        if (defer) {
+          pedR = String(ceilSecFromMs(phaseGreenRemMs()) + T + nsDurSec() + T + ewDurSec() + T);
+          hint = 'Until WALK (next cycle)';
+        } else {
+          pedR = String(ceilSecFromMs(phaseGreenRemMs()) + T);
+          hint = 'Until WALK (incl. yellow/red)';
+        }
+      } else if (State.timedStep === 'EW_CLEAR') {
+        if (defer) {
+          pedR = String(trSec + nsDurSec() + T + ewDurSec() + T);
+          hint = 'Until WALK (next cycle)';
+        } else {
+          pedR = String(trSec);
+          hint = 'Until WALK (yellow / red)';
+        }
+      }
+    }
+    setProTimer(pedTimerDigits, pedTimerBadge, pedTimerLabel, pedTimerHint, {
+      badgeText: "DON'T WALK",
+      badgeClass: 'timer-red',
+      label: 'Stop',
+      digits: pedR,
+      hint: hint,
+      digitClass: pedR === '—' ? '' : 'digit-red',
+    });
+  }
+}
+
+setInterval(tickProTimers, 200);
+tickProTimers();
+
 /* ─────────────────────────────────────────────────────────────
    VEHICLE TRANSITIONS
 ───────────────────────────────────────────────────────────── */
@@ -184,6 +438,11 @@ function runSwapGreenDirection(callback) {
   updateControlsDisabled();
 
   const activeIsNS = State.ns === 'go';
+  if (State.timedRunning) {
+    State.timedStep = activeIsNS ? 'NS_CLEAR' : 'EW_CLEAR';
+  }
+  beginSignalTransition();
+
   const activeLane = activeIsNS ? 'N–S' : 'E–W';
   const waitingLane = activeIsNS ? 'E–W' : 'N–S';
 
@@ -217,6 +476,7 @@ function runSwapGreenDirection(callback) {
       renderAll();
 
       State.transitioning = false;
+      endSignalTransition();
       updateControlsDisabled();
 
       if (typeof callback === 'function') {
@@ -249,6 +509,7 @@ function runStopActiveGoOnly(callback, opts) {
 
   State.transitioning = true;
   updateControlsDisabled();
+  beginSignalTransition();
 
   log('🔄 ' + activeLane + ' → WARNING (clearing intersection)', 'warning');
 
@@ -269,6 +530,7 @@ function runStopActiveGoOnly(callback, opts) {
     renderAll();
 
     trackTimeout(setTimeout(function () {
+      endSignalTransition();
       if (!keepLock) {
         State.transitioning = false;
         updateControlsDisabled();
@@ -301,27 +563,36 @@ function runManualPedestrianSequence() {
     return;
   }
 
+  State.manualPedSequenceActive = true;
   log('🕐 Pedestrian queue / clearance — ' + queueSec + 's', 'info');
 
+  State.manualPedQueueEndsAt = Date.now() + queueSec * 1000;
+
   trackTimeout(setTimeout(function runAfterPedQueue() {
+    State.manualPedQueueEndsAt = 0;
     runStopActiveGoOnly(function () {
       const w = parseFloat(pedWalkInput.value) || 8;
+      State.uiPedWalkEndAt = Date.now() + w * 1000;
       State.ped = 'walk';
       renderPed();
       log('🚶 WALK (manual)', 'success');
 
       trackTimeout(setTimeout(function () {
+        State.uiPedWalkEndAt = 0;
+        State.uiPedClearanceEndAt = Date.now() + CLEARANCE_MS;
         State.ped = 'clearance';
         renderPed();
         log("🚸 DON'T WALK — clearance (flashing)", 'warning');
 
         trackTimeout(setTimeout(function () {
+          State.uiPedClearanceEndAt = 0;
           State.ped = 'stop';
           State.ns = snapshot.ns;
           State.ew = snapshot.ew;
           renderAll();
           log('↩ Restored vehicle lights to pre-request state', 'info');
 
+          State.manualPedSequenceActive = false;
           State.transitioning = false;
           updateControlsDisabled();
 
@@ -378,17 +649,20 @@ function onTimedPedRequest() {
   }
 }
 
-function runTimedPedWalkCore(wSec, done) {
-  const w = Math.max(1, Math.round(wSec * 10) / 10);
+function runTimedPedWalk(done) {
+  const w = parseFloat(pedWalkInput.value) || 8;
   State.ped = 'walk';
   renderPed();
 
   trackTimeout(setTimeout(function () {
+    State.uiPedWalkEndAt = 0;
+    State.uiPedClearanceEndAt = Date.now() + CLEARANCE_MS;
     State.ped = 'clearance';
     renderPed();
     log("🚸 DON'T WALK — clearance (flashing)", 'warning');
 
     trackTimeout(setTimeout(function () {
+      State.uiPedClearanceEndAt = 0;
       State.ped = 'stop';
       renderPed();
       if (typeof done === 'function') {
@@ -451,6 +725,7 @@ function scheduleTimedEwGreen() {
     State.phaseTimerId = null;
     if (State.mode !== 'timed' || !State.timedRunning) return;
 
+    State.timedStep = 'EW_CLEAR';
     runStopActiveGoOnly(function () {
       finishEwPhaseAndPed();
     });
@@ -524,6 +799,11 @@ function startTimedMode() {
   State.timedPedWalkScale = 1;
   State.manualPedQueued = false;
   State.ped = 'stop';
+  endSignalTransition();
+  State.manualPedQueueEndsAt = 0;
+  State.manualPedSequenceActive = false;
+  State.uiPedWalkEndAt = 0;
+  State.uiPedClearanceEndAt = 0;
   State.timedRunning = true;
 
   log('⏱ Timed mode — N–S: ' + nsSeconds + 's | E–W: ' + ewSeconds + 's | Walk: ' + walkSec + 's', 'info');
@@ -546,6 +826,11 @@ function stopTimedMode() {
   State.timedPedRequestPending = false;
   State.timedPedWalkScale = 1;
   State.ped = 'stop';
+  endSignalTransition();
+  State.manualPedQueueEndsAt = 0;
+  State.manualPedSequenceActive = false;
+  State.uiPedWalkEndAt = 0;
+  State.uiPedClearanceEndAt = 0;
   renderPed();
   updateControlsDisabled();
   log('⏹ Timed mode stopped', 'warning');
@@ -578,6 +863,11 @@ modeSlider.addEventListener('input', function () {
     State.transitioning = false;
     State.manualPedQueued = false;
     State.ped = 'stop';
+    endSignalTransition();
+    State.manualPedQueueEndsAt = 0;
+    State.manualPedSequenceActive = false;
+    State.uiPedWalkEndAt = 0;
+    State.uiPedClearanceEndAt = 0;
     renderPed();
     State.mode = 'timed';
     manualControls.classList.add('hidden');

@@ -87,6 +87,112 @@ header p {
   gap: 10px;
 }
 
+/* Professional countdown above each signal */
+.pro-signal-timer {
+  width: 100%;
+  max-width: 176px;
+  padding: 11px 12px 12px;
+  background: linear-gradient(165deg, #0c1222 0%, #111827 45%, #0f172a 100%);
+  border: 1px solid #334155;
+  border-radius: 12px;
+  box-shadow:
+    0 2px 0 rgba(30, 41, 59, 0.65),
+    0 10px 28px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  text-align: center;
+}
+
+.pro-signal-timer-ped {
+  max-width: 168px;
+}
+
+.pro-timer-top {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-bottom: 6px;
+  flex-wrap: wrap;
+}
+
+.pro-timer-badge {
+  font-size: 0.58rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.pro-timer-badge.timer-green {
+  background: rgba(34, 197, 94, 0.18);
+  color: #4ade80;
+  border-color: rgba(34, 197, 94, 0.35);
+}
+
+.pro-timer-badge.timer-red {
+  background: rgba(239, 68, 68, 0.16);
+  color: #f87171;
+  border-color: rgba(239, 68, 68, 0.35);
+}
+
+.pro-timer-badge.timer-amber {
+  background: rgba(234, 179, 8, 0.18);
+  color: #facc15;
+  border-color: rgba(234, 179, 8, 0.35);
+}
+
+.pro-timer-badge.timer-walk {
+  background: rgba(34, 197, 94, 0.2);
+  color: #86efac;
+  border-color: rgba(34, 197, 94, 0.4);
+}
+
+.pro-timer-label {
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: #94a3b8;
+  letter-spacing: 0.04em;
+}
+
+.pro-timer-digits {
+  font-size: 2rem;
+  font-weight: 700;
+  line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+  color: #f1f5f9;
+  text-shadow: 0 0 20px rgba(148, 163, 184, 0.15);
+}
+
+.pro-timer-digits.digit-green {
+  color: #4ade80;
+  text-shadow: 0 0 24px rgba(74, 222, 128, 0.35);
+}
+
+.pro-timer-digits.digit-red {
+  color: #f87171;
+  text-shadow: 0 0 24px rgba(248, 113, 113, 0.3);
+}
+
+.pro-timer-digits.digit-amber {
+  color: #facc15;
+  text-shadow: 0 0 22px rgba(250, 204, 21, 0.3);
+}
+
+.pro-timer-hint {
+  margin-top: 5px;
+  font-size: 0.58rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: #64748b;
+}
+
+.font-mono {
+  font-family: ui-monospace, 'Cascadia Code', 'Consolas', monospace;
+}
+
 .lane-label {
   font-size: 0.8rem;
   font-weight: 600;
