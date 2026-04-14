@@ -899,6 +899,9 @@ updateControlsDisabled();
 log('🚦 Traffic Simulator initialized', 'info');
 log('N–S: STOP | E–W: GO', 'success');
 
+
+
+
 function saveSettings() {
   const settings = {
     mode: modeSlider.value,
@@ -909,4 +912,23 @@ function saveSettings() {
   };
 
   localStorage.setItem('trafficSimSettings', JSON.stringify(settings));
+}
+
+function loadSettings() {
+  const raw = localStorage.getItem('trafficSimSettings');
+  if (raw === null) {
+    return;
+  }
+
+  try {
+    const settings = JSON.parse(raw);
+
+    if (settings.mode != null) modeSlider.value = String(settings.mode);
+    if (settings.nsTime != null) nsTimeInput.value = String(settings.nsTime);
+    if (settings.ewTime != null) ewTimeInput.value = String(settings.ewTime);
+    if (settings.pedWalkTime != null) pedWalkInput.value = String(settings.pedWalkTime);
+    if (settings.pedQueueTime != null) pedQueueInput.value = String(settings.pedQueueTime);
+  } catch (err) {
+    log('Failed to load saved settings (invalid data)', 'warning');
+  }
 }
