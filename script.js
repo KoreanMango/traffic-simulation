@@ -898,3 +898,15 @@ renderAll();
 updateControlsDisabled();
 log('🚦 Traffic Simulator initialized', 'info');
 log('N–S: STOP | E–W: GO', 'success');
+
+function saveSettings() {
+  const settings = {
+    mode: modeSlider.value,
+    nsTime: nsTimeInput.value,
+    ewTime: ewTimeInput.value,
+    pedWalkTime: pedWalkInput.value,
+    pedQueueTime: pedQueueInput.value,
+  };
+
+  localStorage.setItem('trafficSimSettings', JSON.stringify(settings));
+}
