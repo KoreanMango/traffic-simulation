@@ -849,6 +849,7 @@ btnPedTimed.addEventListener('click', onTimedPedRequest);
 btnStartTimed.addEventListener('click', function () {
   stopTimedMode();
   startTimedMode();
+  saveSettings();
 });
 
 btnStopTimed.addEventListener('click', function () {
@@ -898,6 +899,7 @@ renderAll();
 updateControlsDisabled();
 log('🚦 Traffic Simulator initialized', 'info');
 log('N–S: STOP | E–W: GO', 'success');
+loadSettings();
 
 
 
