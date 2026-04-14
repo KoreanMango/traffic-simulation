@@ -97,6 +97,7 @@ const btnPedManual = $('btn-ped-request');
 const btnPedTimed = $('btn-ped-request-timed');
 const btnStartTimed = $('btn-start-timed');
 const btnStopTimed = $('btn-stop-timed');
+const btnFetchData = $('btn-fetch-data');
 const nsTimeInput = $('ns-time');
 const ewTimeInput = $('ew-time');
 const pedWalkInput = $('ped-walk-time');
@@ -889,6 +890,10 @@ modeSlider.addEventListener('input', function () {
 
 btnClearLog.addEventListener('click', function () {
   logContainer.innerHTML = '';
+});
+
+btnFetchData.addEventListener('click', function () {
+  fetchRoadData();
 });
 
 /* ─────────────────────────────────────────────────────────────
