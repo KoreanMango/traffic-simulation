@@ -892,6 +892,23 @@ btnClearLog.addEventListener('click', function () {
 });
 
 /* ─────────────────────────────────────────────────────────────
+   FETCH API
+───────────────────────────────────────────────────────────── */
+async function fetchRoadData() {
+  try {
+    const response = await fetch('https://jsonplaceholder.typicode.com/todos/1');
+    if (!response.ok) {
+      log('❌ API Error: ' + response.status + ' ' + response.statusText, 'danger');
+      return;
+    }
+    const data = await response.json();
+    log('📡 Road Data: ' + JSON.stringify(data), 'success');
+  } catch (err) {
+    log('❌ Fetch failed: ' + err.message, 'danger');
+  }
+}
+
+/* ─────────────────────────────────────────────────────────────
    INIT
 ───────────────────────────────────────────────────────────── */
 renderAll();
